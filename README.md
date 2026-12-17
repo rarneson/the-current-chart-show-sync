@@ -1,6 +1,6 @@
 # The Current Chart Show Sync
 
-Scrapes [The Current's](https://www.thecurrent.org/) weekly [Chart Show](https://www.thecurrent.org/programs/chart-show) top 20 and syncs it to a Spotify playlist. Also tracks the [Chart Show Hall of Fame](https://www.thecurrent.org/feature/2013/03/28/chart-show-hall-of-fame) — songs retired after 10+ weeks on the chart.
+Scrapes [The Current's](https://www.thecurrent.org/) weekly [Chart Show](https://www.thecurrent.org/programs/chart-show) top 20 and syncs it to a Spotify playlist. Also tracks the [Chart Show Hall of Fame](https://www.thecurrent.org/feature/2013/03/28/chart-show-hall-of-fame) — songs retired after 10+ weeks on the chart — and keeps a playlist of the current week's [Ballot](https://www.thecurrent.org/poll/chartshow) (the songs listeners can vote for).
 
 Runs on a schedule via Docker + [supercronic](https://github.com/aptible/supercronic).
 
@@ -18,7 +18,14 @@ Runs on a schedule via Docker + [supercronic](https://github.com/aptible/supercr
 cp .env.example .env
 ```
 
-Fill in `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`. Set `SPOTIFY_PLAYLIST_ID` and `SPOTIFY_HOF_PLAYLIST_ID` to existing playlist IDs, or leave them blank to create new playlists automatically.
+Fill in `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`. Set `SPOTIFY_PLAYLIST_ID` to an existing playlist ID, or leave it blank to create a new playlist automatically.
+
+| Key | Meaning |
+|---|---|
+| `SPOTIFY_HOF_PLAYLIST_ID` | Hall of Fame playlist. Never auto-created. |
+| `LAST_HOF_SONG_COUNT` | Hall of Fame songs already synced. The Hall of Fame sync is skipped while unset. |
+| `SPOTIFY_BALLOT_PLAYLIST_ID` | Ballot playlist (`7o8MJyaNrNeMMNQZkSDV9u`). Never auto-created; the Ballot sync fails if it's missing or invalid. |
+| `LAST_BALLOT_WEEK` | `YYYYMMDD` of the last synced Ballot (the Wednesday it opened). Written after each successful Ballot sync. |
 
 ### 3. Authorize with Spotify
 
@@ -35,7 +42,9 @@ This starts a local server and opens Spotify's OAuth flow in your browser. The r
 npm start
 ```
 
-This scrapes the latest chart and updates your Spotify playlist.
+This runs all three syncs (Chart, Hall of Fame, Ballot). Each one is isolated: a failure is logged, the others still run, and the process exits non-zero. Run a single sync with `node src/index.js chart`, `hall-of-fame` or `ballot`.
+
+Unit tests for the Ballot matching rule: `npm test`.
 
 ## Docker
 
@@ -46,7 +55,7 @@ docker compose build
 docker compose up -d
 ```
 
-The container runs `supercronic` which executes the sync every Friday at 2pm Central (configured in `crontab`).
+The container runs `supercronic`, which runs every sync on Thursdays at 3pm Central and the Ballot sync on Wednesdays at 1pm Central (configured in `crontab`).
 
 ```bash
 # View logs
@@ -91,4 +100,5 @@ docker compose -f docker-compose.prod.yml up -d
 2. Searches Spotify for each track by artist + title
 3. Replaces the weekly playlist contents with the matched tracks
 4. Checks the Hall of Fame page for new inductees and appends them to a separate playlist
-5. Tracks state in `.env` (`LAST_EPISODE_URL`, `LAST_HOF_SONG_COUNT`) to avoid duplicate updates
+5. Diffs the Ballot playlist against the current Ballot: Nominees already there keep their spot, new ones are searched and added at the top, and tracks no longer on the Ballot are removed
+6. Tracks state in `.env` (`LAST_EPISODE_URL`, `LAST_HOF_SONG_COUNT`, `LAST_BALLOT_WEEK`) to avoid duplicate updates
