@@ -5,7 +5,8 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "authorize": "node scripts/authorize.js"
+    "authorize": "node scripts/authorize.js",
+    "test": "node --test 'test/*.test.js'"
   },
   "keywords": [],
   "author": "Ryan Arneson",

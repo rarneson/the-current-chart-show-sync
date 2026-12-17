@@ -1,2 +1,4 @@
 # Every Thursday at 3pm Central (show airs at noon) (TZ=America/Chicago set in docker-compose.yml)
 0 15 * * 4 /bin/sh -c "cd /app && node src/index.js" 2>&1
+# Every Wednesday at 1pm Central, after the Ballot opens at 11am. The Thursday run above is the backup.
+0 13 * * 3 /bin/sh -c "cd /app && node src/index.js ballot" 2>&1

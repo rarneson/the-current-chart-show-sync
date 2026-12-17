@@ -7,6 +7,7 @@ const path = require('path');
 const CHART_SHOW_URL = 'https://www.thecurrent.org/programs/chart-show';
 const HOF_URL =
   'https://www.thecurrent.org/feature/2013/03/28/chart-show-hall-of-fame';
+const BALLOT_URL = 'https://www.thecurrent.org/poll/chartshow';
 // The chart graphic is a Top 10 (was Top 20 before April 2026).
 const EXPECTED_SONGS = 10;
 
@@ -294,8 +295,88 @@ async function scrapeHallOfFame(page) {
   }
 }
 
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/** "December 16, 2026" → "20261216", or null. */
+function weekKeyFromLabel(text) {
+  const m = /week of ([A-Z][a-z]+) (\d{1,2}), (\d{4})/.exec(text || '');
+  if (!m) return null;
+  const month = MONTHS.indexOf(m[1]) + 1;
+  if (!month) return null;
+  return `${m[3]}${String(month).padStart(2, '0')}${m[2].padStart(2, '0')}`;
+}
+
+/**
+ * Scrape the current Ballot from the Chart Show poll page.
+ * Returns { week, nominees: [{ id, artist, title, album }], closed }.
+ * `week` is the YYYYMMDD of the Wednesday the Ballot opened (or null).
+ */
+async function scrapeBallot(page) {
+  let browser;
+  if (!page) {
+    ({ browser, page } = await launchBrowser());
+  }
+
+  try {
+    console.log('Navigating to Ballot page...');
+    await gotoWithRetry(page, BALLOT_URL, { waitUntil: 'networkidle2', timeout: 30000 });
+
+    const data = await page.evaluate(() => {
+      const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+      const nominees = Array.from(document.querySelectorAll('[class*="ballotCard"]')).map((card) => {
+        const input = card.querySelector('input');
+        const meta = card.querySelector('[class*="songMetadata"]');
+        const divs = meta
+          ? Array.from(meta.children).filter((el) => el.tagName === 'DIV')
+          : [];
+        return {
+          id: input ? input.value : null,
+          artist: text(meta && meta.querySelector('strong')),
+          title: text(divs[0]),
+          album: text(divs[1]),
+        };
+      });
+
+      // poll_id lives in the Next.js flight payload (self.__next_f.push chunks).
+      const flight = Array.isArray(self.__next_f)
+        ? self.__next_f.map((c) => (typeof c[1] === 'string' ? c[1] : '')).join('')
+        : '';
+      const poll = /"poll_id"\s*:\s*"(\d{8})/.exec(flight);
+
+      const h2s = Array.from(document.querySelectorAll('h2')).map(text);
+      return {
+        nominees,
+        pollWeek: poll ? poll[1] : null,
+        labels: [...h2s, document.title],
+        closed: /Voting is now closed/i.test(document.body.textContent),
+      };
+    });
+
+    let week = data.pollWeek;
+    if (!week) {
+      for (const label of data.labels) {
+        week = weekKeyFromLabel(label);
+        if (week) break;
+      }
+    }
+
+    const nominees = data.nominees.filter((n) => n.artist && n.title);
+    console.log(
+      `Scraped ${nominees.length} Nominees (week ${week || 'unknown'}${data.closed ? ', voting closed' : ''})`
+    );
+
+    return { week, nominees, closed: data.closed };
+  } finally {
+    if (browser) await browser.close();
+  }
+}
+
 module.exports = {
   launchBrowser,
+  scrapeBallot,
   scrapeChart,
   scrapeHallOfFame,
   extractSongsFromImage,

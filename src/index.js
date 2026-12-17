@@ -5,6 +5,7 @@ const path = require('path');
 const { getSpotifyClient } = require('./auth');
 const { launchBrowser, scrapeChart, scrapeHallOfFame } = require('./scraper');
 const { searchTrack, ensurePlaylist, updatePlaylist, addToPlaylist } = require('./spotify');
+const { syncBallot } = require('./ballot');
 
 const ENV_PATH = path.resolve(__dirname, '..', '.env');
 
@@ -151,8 +152,21 @@ async function syncHallOfFame(page, spotifyApi) {
   console.log(`https://open.spotify.com/playlist/${playlistId}\n`);
 }
 
+const SYNCS = {
+  chart: (page, api) => syncWeeklyChart(page, api),
+  'hall-of-fame': (page, api) => syncHallOfFame(page, api),
+  ballot: (page, api) => syncBallot(page, api, { saveEnvVar }),
+};
+
 async function main() {
+  const only = process.argv[2];
+  if (only && !SYNCS[only]) {
+    throw new Error(`Unknown command "${only}". Use one of: ${Object.keys(SYNCS).join(', ')}`);
+  }
+  const names = only ? [only] : Object.keys(SYNCS);
+
   const { browser, page } = await launchBrowser();
+  const failed = [];
 
   try {
     // Authenticate with Spotify
@@ -160,13 +174,21 @@ async function main() {
     const spotifyApi = await getSpotifyClient();
     console.log('Authenticated.\n');
 
-    // 1. Weekly chart sync
-    await syncWeeklyChart(page, spotifyApi);
-
-    // 2. Hall of Fame sync
-    await syncHallOfFame(page, spotifyApi);
+    // Each sync is isolated: one failing doesn't stop the others.
+    for (const name of names) {
+      try {
+        await SYNCS[name](page, spotifyApi);
+      } catch (err) {
+        failed.push(name);
+        console.error(`\n${name} sync failed: ${err.message}\n`);
+      }
+    }
   } finally {
     await browser.close();
+  }
+
+  if (failed.length > 0) {
+    throw new Error(`Sync(s) failed: ${failed.join(', ')}`);
   }
 }
 
