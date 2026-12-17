@@ -7,6 +7,8 @@ const path = require('path');
 const CHART_SHOW_URL = 'https://www.thecurrent.org/programs/chart-show';
 const HOF_URL =
   'https://www.thecurrent.org/feature/2013/03/28/chart-show-hall-of-fame';
+// The chart graphic is a Top 10 (was Top 20 before April 2026).
+const EXPECTED_SONGS = 10;
 
 /**
  * Navigate with retries. A single flaky connection (common on residential/NAS
@@ -58,7 +60,8 @@ async function launchBrowser() {
  *
  * Tesseract drops the stylized red rank digits, so rank is derived from order.
  * Titles are wrapped in smart quotes (U+201C / U+201D), occasionally regular
- * straight quotes when OCR slips.
+ * straight quotes when OCR slips. Featured artists trail the closing quote
+ * (`"Song" feat. Someone`) and are kept as part of the title.
  */
 function parseChartText(text) {
   const lines = text
@@ -66,7 +69,7 @@ function parseChartText(text) {
     .map((l) => l.trim())
     .filter(Boolean);
 
-  const titleRegex = /^[“”"](.+?)[“”"]$/;
+  const titleRegex = /^[“”"](.+?)[“”"](.*)$/;
   const songs = [];
   let pendingArtist = null;
   let rank = 0;
@@ -80,7 +83,11 @@ function parseChartText(text) {
     if (titleMatch) {
       if (pendingArtist) {
         rank += 1;
-        songs.push({ rank, artist: pendingArtist, title: titleMatch[1] });
+        // OCR reads a standalone "I" as "|" ("If | Let You").
+        const title = `${titleMatch[1]} ${titleMatch[2].trim()}`
+          .trim()
+          .replace(/(^|\s)\|(?=\s|$)/g, '$1I');
+        songs.push({ rank, artist: pendingArtist, title });
         pendingArtist = null;
       }
       continue;
@@ -100,8 +107,10 @@ function parseChartText(text) {
  * instead of pushing garbage to the Spotify playlist.
  */
 function validateSongs(songs) {
-  if (songs.length < 5) {
-    throw new Error(`Only ${songs.length} song(s) parsed — chart layout may have changed`);
+  if (songs.length < EXPECTED_SONGS) {
+    throw new Error(
+      `Only ${songs.length}/${EXPECTED_SONGS} song(s) parsed — OCR dropped a row or chart layout changed`
+    );
   }
   for (let i = 0; i < songs.length; i++) {
     const s = songs[i];
@@ -121,6 +130,9 @@ function validateSongs(songs) {
  * The Current publishes a CMYK JPEG. Modern Tesseract/leptonica reads CMYK
  * directly, so we don't pre-convert — every conversion library tested
  * (sharp/libvips with various ICC profile guesses) made OCR markedly worse.
+ *
+ * psm 6 (single uniform block) instead of the default auto-segmentation: the
+ * default occasionally skips a short artist line entirely (e.g. "Ber").
  */
 async function extractSongsFromImage(imageUrl) {
   const resp = await fetch(imageUrl);
@@ -133,7 +145,7 @@ async function extractSongsFromImage(imageUrl) {
   await fs.promises.writeFile(tmpPath, buffer);
 
   try {
-    const text = await tesseract.recognize(tmpPath, { lang: 'eng' });
+    const text = await tesseract.recognize(tmpPath, { lang: 'eng', psm: 6 });
     const songs = parseChartText(text);
     validateSongs(songs);
     return songs;
