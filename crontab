@@ -1,2 +1,2 @@
-# Every Thursday at 6pm Central (TZ=America/Chicago set in docker-compose.yml)
-0 18 * * 4 /bin/sh -c "cd /app && node src/index.js" 2>&1
+# Every Thursday at 3pm Central (show airs at noon) (TZ=America/Chicago set in docker-compose.yml)
+0 15 * * 4 /bin/sh -c "cd /app && node src/index.js" 2>&1
